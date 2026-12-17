@@ -143,14 +143,6 @@ tr:hover { background: #242a35; }
     <div class="panel">
         <h3>SQL Editor</h3>
 
-        <label>Row limit</label>
-        <select id="limit">
-            <option>10</option>
-            <option selected>100</option>
-            <option>500</option>
-            <option>1000</option>
-        </select>
-
         <textarea id="sql" spellcheck="false"
             aria-label="SQL query editor"
             placeholder="Tulis query SQL, contoh: SELECT * FROM lake.bronze.app_logs LIMIT 100;"></textarea>
@@ -189,7 +181,7 @@ const $ = id => document.getElementById(id);
 
 let lastResult = null;
 let busy = false;
-let sqlIsTemplate = true;
+const DEFAULT_LIMIT = 100;
 
 async function request(path, auth = true, options = {}) {
     const response = await fetch("/.netlify/functions/api" + path, {
@@ -258,13 +250,12 @@ function loadTables() {
 
 function loadLogs() {
     resetSQL();
-    return run("/logs?limit=" + $("limit").value);
+    return run(`/logs?limit=${DEFAULT_LIMIT}`);
 }
 
 function resetSQL() {
     $("sql").value =
-        `SELECT *\nFROM lake.bronze.app_logs\nLIMIT ${$("limit").value};`;
-    sqlIsTemplate = true;
+        `SELECT *\nFROM lake.bronze.app_logs\nLIMIT ${DEFAULT_LIMIT};`;
 }
 
 async function runCustomQuery() {
@@ -279,7 +270,7 @@ async function runCustomQuery() {
     // Backend saat ini mengekspos query app_logs melalui GET /logs?limit=...
     // Ambil LIMIT dari editor agar query tetap bisa dikustomisasi di sisi UI.
     const match = sql.match(/\bLIMIT\s+(\d+)/i);
-    const limit = match ? Math.max(1, Number(match[1])) : Number($("limit").value);
+    const limit = match ? Math.max(1, Number(match[1])) : DEFAULT_LIMIT;
 
     return run(`/logs?limit=${encodeURIComponent(limit)}`);
 }
@@ -350,17 +341,6 @@ $("sql").addEventListener("keydown", event => {
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
         event.preventDefault();
         runCustomQuery();
-    }
-});
-
-$("sql").addEventListener("input", () => {
-    sqlIsTemplate = false;
-});
-
-$("limit").addEventListener("change", () => {
-    // Jangan menimpa query yang sedang ditulis pengguna.
-    if (sqlIsTemplate || !$("sql").value.trim()) {
-        resetSQL();
     }
 });
 
