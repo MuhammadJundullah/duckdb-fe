@@ -1,0 +1,335 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DuckDB Studio</title>
+
+<style>
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    background: #101319;
+    color: #e5e7eb;
+    font: 14px system-ui, sans-serif;
+}
+header {
+    padding: 18px 24px;
+    background: #1b2029;
+    border-bottom: 1px solid #303640;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+h2 { margin: 0; color: #facc15; }
+.layout {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    min-height: 90vh;
+}
+aside {
+    padding: 20px;
+    background: #171b23;
+    border-right: 1px solid #303640;
+}
+main { padding: 24px; min-width: 0; }
+input, select, textarea {
+    width: 100%;
+    background: #0b0e13;
+    border: 1px solid #374151;
+    color: white;
+    padding: 12px;
+    border-radius: 6px;
+    margin: 6px 0 12px;
+}
+button {
+    background: #facc15;
+    color: #111827;
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+}
+button:disabled { opacity: .5; }
+.secondary {
+    background: #29313d;
+    color: white;
+}
+aside button { width: 100%; margin-bottom: 8px; }
+label, small { color: #9ca3af; }
+.panel {
+    border: 1px solid #303640;
+    background: #171b23;
+    border-radius: 8px;
+    padding: 18px;
+    margin-bottom: 20px;
+}
+textarea {
+    min-height: 140px;
+    font: 14px monospace;
+    color: #93c5fd;
+}
+.toolbar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.table-wrap {
+    overflow: auto;
+    max-height: 65vh;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    white-space: nowrap;
+}
+th, td {
+    padding: 10px 14px;
+    text-align: left;
+    border-bottom: 1px solid #303640;
+}
+th {
+    position: sticky;
+    top: 0;
+    background: #29313d;
+}
+tr:hover { background: #242a35; }
+#status { color: #9ca3af; }
+#error {
+    color: #f87171;
+    white-space: pre-wrap;
+}
+@media(max-width: 700px) {
+    .layout { grid-template-columns: 1fr; }
+    main { padding: 12px; }
+}
+</style>
+</head>
+
+<body>
+<header>
+    <h2>DuckDB Studio</h2>
+    <span id="status">Disconnected</span>
+</header>
+
+<div class="layout">
+<aside>
+    <h3>Connection</h3>
+
+    <label>Railway API URL</label>
+    <input id="url"
+        placeholder="https://duckdb.up.railway.app">
+
+    <label>API Key</label>
+    <input id="key" type="password"
+        autocomplete="off">
+
+    <button onclick="connect()">Connect</button>
+
+    <hr style="border-color:#303640">
+
+    <h3>Explorer</h3>
+
+    <button class="secondary"
+        onclick="loadTables()">Show Tables</button>
+
+    <button class="secondary"
+        onclick="loadLogs()">app_logs</button>
+
+    <small>Iceberg REST Catalog</small>
+</aside>
+
+<main>
+    <div class="panel">
+        <h3>Query Preview</h3>
+
+        <label>Row limit</label>
+        <select id="limit" onchange="updateSQL()">
+            <option>10</option>
+            <option selected>100</option>
+            <option>500</option>
+            <option>1000</option>
+        </select>
+
+        <textarea id="sql" readonly></textarea>
+
+        <div class="toolbar">
+            <button onclick="loadLogs()">Run Query</button>
+            <button class="secondary"
+                onclick="loadTables()">Show Tables</button>
+        </div>
+
+        <p id="error"></p>
+    </div>
+
+    <div class="panel">
+        <div class="toolbar">
+            <h3>Query Results</h3>
+            <small id="stats"></small>
+            <button class="secondary"
+                onclick="exportCSV()">Export CSV</button>
+        </div>
+
+        <div class="table-wrap">
+            <table id="result"></table>
+        </div>
+    </div>
+</main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+let lastResult = null;
+let busy = false;
+
+function updateSQL() {
+    $("sql").value =
+        `SELECT *\nFROM lake.bronze.app_logs\nLIMIT ${$("limit").value};`;
+}
+
+async function request(path, auth = true) {
+    const base = $("url").value.trim().replace(/\/+$/, "");
+    const parsed = new URL(base);
+
+    if (parsed.protocol !== "https:") {
+        throw new Error("Use an HTTPS API URL");
+    }
+
+    const headers = auth
+        ? {"X-API-Key": $("key").value}
+        : {};
+
+    const response = await fetch(base + path, {headers});
+
+    if (!response.ok) {
+        throw new Error(
+            `HTTP ${response.status}: ${await response.text()}`
+        );
+    }
+
+    return response.json();
+}
+
+async function connect() {
+    $("error").textContent = "";
+
+    try {
+        await request("/health", false);
+        await request("/tables");
+
+        $("status").textContent = "● Connected";
+        $("status").style.color = "#4ade80";
+
+        await loadTables();
+    } catch (e) {
+        $("status").textContent = "Disconnected";
+        $("status").style.color = "#f87171";
+        $("error").textContent = e.message;
+    }
+}
+
+async function run(path) {
+    if (busy) return;
+    busy = true;
+
+    $("error").textContent = "";
+    $("stats").textContent = "Running...";
+    const start = performance.now();
+
+    try {
+        const data = await request(path);
+        lastResult = data;
+        render(data);
+
+        const seconds =
+            ((performance.now() - start) / 1000).toFixed(2);
+
+        $("stats").textContent =
+            `${data.rows.length} rows · ${seconds}s`;
+    } catch (e) {
+        $("error").textContent = e.message;
+        $("stats").textContent = "Query failed";
+    } finally {
+        busy = false;
+    }
+}
+
+function loadTables() {
+    return run("/tables");
+}
+
+function loadLogs() {
+    updateSQL();
+    return run("/logs?limit=" + $("limit").value);
+}
+
+function render(data) {
+    const table = $("result");
+    table.replaceChildren();
+
+    const head = table.createTHead().insertRow();
+
+    data.columns.forEach(column => {
+        const th = document.createElement("th");
+        th.textContent = column;
+        head.appendChild(th);
+    });
+
+    const body = table.createTBody();
+
+    data.rows.forEach(row => {
+        const tr = body.insertRow();
+
+        row.forEach(value => {
+            const td = tr.insertCell();
+
+            td.textContent = value === null
+                ? "NULL"
+                : typeof value === "object"
+                    ? JSON.stringify(value)
+                    : String(value);
+        });
+    });
+}
+
+function exportCSV() {
+    if (!lastResult) return;
+
+    const escape = value => {
+        let text = value == null ? "" :
+            typeof value === "object"
+                ? JSON.stringify(value)
+                : String(value);
+
+        if (/^[\s]*[=+\-@]/.test(text)) {
+            text = "'" + text;
+        }
+
+        return '"' + text.replaceAll('"', '""') + '"';
+    };
+
+    const csv = [
+        lastResult.columns,
+        ...lastResult.rows
+    ].map(row => row.map(escape).join(",")).join("\n");
+
+    const url = URL.createObjectURL(
+        new Blob([csv], {type: "text/csv;charset=utf-8"})
+    );
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "duckdb-results.csv";
+    a.click();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+updateSQL();
+</script>
+</body>
+</html>
