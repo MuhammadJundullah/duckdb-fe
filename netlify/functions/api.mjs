@@ -9,10 +9,13 @@ export default async function handler(request, context) {
     );
   }
 
-  const splat = context.params?.splat || "";
   const incomingUrl = new URL(request.url);
+  const functionPrefix = "/.netlify/functions/api";
+  const path = incomingUrl.pathname.startsWith(functionPrefix)
+    ? incomingUrl.pathname.slice(functionPrefix.length)
+    : `/${context.params?.splat || ""}`;
   const upstreamUrl = new URL(
-    `${splat}${incomingUrl.search}`,
+    `${path || "/"}${incomingUrl.search}`,
     `${upstreamBase.replace(/\/+$/, "")}/`
   );
 

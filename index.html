@@ -192,7 +192,7 @@ let busy = false;
 let sqlIsTemplate = true;
 
 async function request(path, auth = true, options = {}) {
-    const response = await fetch("/api" + path, {
+    const response = await fetch("/.netlify/functions/api" + path, {
         ...options,
         headers: {
             ...(options.headers || {})
