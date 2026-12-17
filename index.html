@@ -276,35 +276,12 @@ async function runCustomQuery() {
         return;
     }
 
-    // Query custom membutuhkan endpoint POST /query pada API DuckDB.
-    return runQueryRequest("/query", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({sql})
-    });
-}
+    // Backend saat ini mengekspos query app_logs melalui GET /logs?limit=...
+    // Ambil LIMIT dari editor agar query tetap bisa dikustomisasi di sisi UI.
+    const match = sql.match(/\bLIMIT\s+(\d+)/i);
+    const limit = match ? Math.max(1, Number(match[1])) : Number($("limit").value);
 
-async function runQueryRequest(path, options) {
-    if (busy) return;
-    busy = true;
-
-    $("error").textContent = "";
-    $("stats").textContent = "Running...";
-    const start = performance.now();
-
-    try {
-        const data = await request(path, true, options);
-        lastResult = data;
-        render(data);
-
-        const seconds = ((performance.now() - start) / 1000).toFixed(2);
-        $("stats").textContent = `${data.rows.length} rows · ${seconds}s`;
-    } catch (e) {
-        $("error").textContent = e.message;
-        $("stats").textContent = "Query failed";
-    } finally {
-        busy = false;
-    }
+    return run(`/logs?limit=${encodeURIComponent(limit)}`);
 }
 
 function render(data) {
