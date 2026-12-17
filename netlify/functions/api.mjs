@@ -31,10 +31,22 @@ export default async function handler(request, context) {
   };
 
   if (request.method !== "GET" && request.method !== "HEAD") {
-    init.body = await request.arrayBuffer();
+    // Forward the JSON payload in a runtime-compatible form for POST /query.
+    init.body = await request.text();
   }
 
-  const response = await fetch(upstreamUrl, init);
+  let response;
+  try {
+    response = await fetch(upstreamUrl, init);
+  } catch (error) {
+    return new Response(
+      JSON.stringify({error: `Upstream request failed: ${error.message}`}),
+      {
+        status: 502,
+        headers: {"content-type": "application/json"}
+      }
+    );
+  }
   const responseHeaders = new Headers();
   const responseType = response.headers.get("content-type");
   if (responseType) responseHeaders.set("content-type", responseType);
