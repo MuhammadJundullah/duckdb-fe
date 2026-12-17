@@ -218,7 +218,7 @@ async function connect() {
     }
 }
 
-async function run(path) {
+async function run(path, options = {}) {
     if (busy) return;
     busy = true;
 
@@ -227,7 +227,7 @@ async function run(path) {
     const start = performance.now();
 
     try {
-        const data = await request(path);
+        const data = await request(path, true, options);
         lastResult = data;
         render(data);
 
@@ -267,12 +267,13 @@ async function runCustomQuery() {
         return;
     }
 
-    // Backend saat ini mengekspos query app_logs melalui GET /logs?limit=...
-    // Ambil LIMIT dari editor agar query tetap bisa dikustomisasi di sisi UI.
-    const match = sql.match(/\bLIMIT\s+(\d+)/i);
-    const limit = match ? Math.max(1, Number(match[1])) : DEFAULT_LIMIT;
-
-    return run(`/logs?limit=${encodeURIComponent(limit)}`);
+    return run("/query", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json"
+        },
+        body: JSON.stringify({sql})
+    });
 }
 
 function render(data) {
